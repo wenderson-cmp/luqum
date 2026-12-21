@@ -8,7 +8,8 @@ Include base classes to implement a visitor pattern.
 from . import visitor
 from .deprecated_utils import (  # noqa: F401
     LuceneTreeTransformer, LuceneTreeVisitor, LuceneTreeVisitorV2)
-from .tree import AndOperation, BaseOperation, OrOperation, BoolOperation, Range, Word
+from .tree import (
+    AndOperation, BaseOperation, OrOperation, BoolOperation, Group, Not, Prohibit, Range, Word)
 
 
 class UnknownOperationResolver(visitor.TreeTransformer):
@@ -18,7 +19,7 @@ class UnknownOperationResolver(visitor.TreeTransformer):
     VALID_OPERATIONS = frozenset([None, AndOperation, OrOperation, BoolOperation])
     DEFAULT_OPERATION = AndOperation
 
-    def __init__(self, resolve_to=None, add_head=" "):
+    def __init__(self, resolve_to=None, add_head=" ", negation_as_and=False):
         """Initialize a new resolver
 
         :param resolve_to: must be either None, OrOperation, AndOperation, BoolOperation.
@@ -26,11 +27,16 @@ class UnknownOperationResolver(visitor.TreeTransformer):
           for the latter three the UnknownOperation is replaced by specified operation.
 
           if it is None, we use the last operation encountered, as would Lucene do
+        :param negation_as_and: when True and resolve_to is OrOperation, implicit
+          combinations involving Not/Prohibit clauses are resolved with AndOperation
+          instead of OrOperation (e.g. ``("foo" "bar") NOT "baz"`` becomes
+          ``("foo" OR "bar") AND NOT "baz"`` instead of ``OR NOT "baz"``).
         """
         if resolve_to not in self.VALID_OPERATIONS:
             raise ValueError("%r is not a valid value for resolve_to" % resolve_to)
         self.resolve_to = resolve_to
         self.add_head = add_head
+        self.negation_as_and = negation_as_and
         super().__init__(track_parents=True)
 
     def _last_operation(self, context):
@@ -69,6 +75,37 @@ class UnknownOperationResolver(visitor.TreeTransformer):
             operation = self._get_last_op(node, context)
         else:
             operation = self.resolve_to
+        if self.negation_as_and and operation is OrOperation:
+            new_node = AndOperation(pos=node.pos, size=node.size, head=node.head, tail=node.tail)
+            children = list(self.clone_children(node, new_node, context))
+            negated = [c for c in children if isinstance(c, (Not, Prohibit))]
+            if negated:
+                positives = [c for c in children if not isinstance(c, (Not, Prohibit))]
+                if positives:
+                    if len(positives) == 1:
+                        pos_node = positives[0]
+                    else:
+                        or_node = OrOperation(*positives)
+                        for child in or_node.children[1:]:
+                            child.head = self.add_head + child.head
+                        group_tail = positives[-1].tail
+                        positives[-1].tail = ""
+                        pos_node = Group(or_node, tail=group_tail or self.add_head)
+                    new_node.children = [pos_node] + negated
+                else:
+                    new_node.children = negated
+                for child in new_node.children[1:]:
+                    child.head = self.add_head + child.head
+                if positives and not new_node.children[0].tail:
+                    new_node.children[0].tail = self.add_head
+                yield new_node
+                return
+            or_node = OrOperation(pos=node.pos, size=node.size, head=node.head, tail=node.tail)
+            or_node.children = children
+            for child in or_node.children[1:]:
+                child.head = self.add_head + child.head
+            yield or_node
+            return
         new_node = operation(pos=node.pos, size=node.size, head=node.head, tail=node.tail)
         new_node.children = self.clone_children(node, new_node, context)
         # add head to children but the first to separate element from operation (x y --> x AND y)

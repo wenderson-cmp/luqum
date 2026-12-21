@@ -2,7 +2,7 @@ from unittest import TestCase
 
 from luqum.parser import parser
 from luqum.tree import (Group, Word, AndOperation, OrOperation, BoolOperation,
-                        UnknownOperation, Prohibit, Plus, From, To, Range, SearchField,
+                        UnknownOperation, Not, Prohibit, Plus, From, To, Range, SearchField,
                         Boost)
 from luqum.utils import UnknownOperationResolver, OpenRangeTransformer
 
@@ -142,6 +142,45 @@ class UnknownOperationResolverTestCase(TestCase):
         resolver = UnknownOperationResolver(resolve_to=OrOperation)
         transformed = resolver(tree)
         self.assertEqual(str(transformed), "\ra\nOR b OR (c\t OR (d OR e OR f)) ")
+
+    def test_negation_as_and_default_false_preserves_legacy_behavior(self):
+        tree = parser.parse('("foo" "bar") NOT ("baz" "qux")')
+        resolver = UnknownOperationResolver(resolve_to=OrOperation)
+        transformed = resolver(tree)
+        self.assertEqual(str(transformed), '("foo" OR "bar") OR NOT ("baz" OR "qux")')
+
+    def test_negation_as_and_resolves_implicit_not_to_and_not(self):
+        from luqum.elasticsearch.visitor import ElasticsearchQueryBuilder
+
+        tree = parser.parse('("foo" "bar") NOT ("baz" "qux")')
+        resolver = UnknownOperationResolver(resolve_to=OrOperation, negation_as_and=True)
+        transformed = resolver(tree)
+        self.assertEqual(
+            " ".join(str(transformed).split()),
+            '("foo" OR "bar") AND NOT ("baz" OR "qux")',
+        )
+        dsl = ElasticsearchQueryBuilder(default_operator="should")(transformed)
+        self.assertIn("must", dsl["bool"])
+        self.assertNotIn("should", dsl["bool"])
+
+    def test_negation_as_and_multiple_positives_prohibit_and_proximity(self):
+        resolver = UnknownOperationResolver(resolve_to=OrOperation, negation_as_and=True)
+        self.assertEqual(
+            " ".join(str(resolver(parser.parse('"foo bar"~6 "baz qux"~6'))).split()),
+            '"foo bar"~6 OR "baz qux"~6',
+        )
+        self.assertEqual(
+            " ".join(str(resolver(parser.parse('"foo" "bar" -baz'))).split()),
+            '("foo" OR "bar") AND -baz',
+        )
+        self.assertEqual(
+            " ".join(str(resolver(parser.parse('NOT "foo" NOT "bar"'))).split()),
+            'NOT "foo" AND NOT "bar"',
+        )
+        self.assertEqual(
+            " ".join(str(resolver(parser.parse('"foo" "bar"'))).split()),
+            '"foo" OR "bar"',
+        )
 
 
 class OpenRangeTransformerTestCase(TestCase):
