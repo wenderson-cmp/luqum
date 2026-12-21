@@ -84,9 +84,16 @@ class UnknownOperationResolver(visitor.TreeTransformer):
                 if positives:
                     if len(positives) == 1:
                         pos_node = positives[0]
+                        if isinstance(pos_node, OrOperation):
+                            group_tail = pos_node.children[-1].tail or pos_node.tail
+                            pos_node.children[-1].tail = ""
+                            pos_node.tail = ""
+                            pos_node = Group(pos_node, tail=group_tail or self.add_head)
                     else:
                         or_node = OrOperation(*positives)
-                        for child in or_node.children[1:]:
+                        for prev, child in zip(or_node.children[:-1], or_node.children[1:]):
+                            if not prev.tail and not child.head.startswith(self.add_head):
+                                prev.tail = self.add_head
                             child.head = self.add_head + child.head
                         group_tail = positives[-1].tail
                         positives[-1].tail = ""
@@ -94,15 +101,17 @@ class UnknownOperationResolver(visitor.TreeTransformer):
                     new_node.children = [pos_node] + negated
                 else:
                     new_node.children = negated
-                for child in new_node.children[1:]:
+                for prev, child in zip(new_node.children[:-1], new_node.children[1:]):
+                    if not prev.tail:
+                        prev.tail = self.add_head
                     child.head = self.add_head + child.head
-                if positives and not new_node.children[0].tail:
-                    new_node.children[0].tail = self.add_head
                 yield new_node
                 return
             or_node = OrOperation(pos=node.pos, size=node.size, head=node.head, tail=node.tail)
             or_node.children = children
-            for child in or_node.children[1:]:
+            for prev, child in zip(or_node.children[:-1], or_node.children[1:]):
+                if not prev.tail:
+                    prev.tail = self.add_head
                 child.head = self.add_head + child.head
             yield or_node
             return

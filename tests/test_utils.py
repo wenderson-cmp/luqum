@@ -181,6 +181,16 @@ class UnknownOperationResolverTestCase(TestCase):
             " ".join(str(resolver(parser.parse('"foo" "bar"'))).split()),
             '"foo" OR "bar"',
         )
+        # Single OrOperation child before NOT must be grouped to preserve precedence
+        self.assertEqual(
+            " ".join(str(resolver(parser.parse('"foo" OR "bar" NOT ("baz")'))).split()),
+            '("foo" OR "bar") AND NOT ("baz")',
+        )
+        # Adjacent quotes without whitespace must emit spaces around OR
+        self.assertEqual(
+            str(resolver(parser.parse('"foo""bar"'))),
+            '"foo" OR "bar"',
+        )
 
 
 class OpenRangeTransformerTestCase(TestCase):
