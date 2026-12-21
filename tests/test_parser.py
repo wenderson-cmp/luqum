@@ -678,3 +678,65 @@ def test_lex_global_state():
     # the wrong lexer was used.
     parse(qs)
     parser.parse(qs)
+
+
+def test_import_without_parsetab_emits_no_yacc_warnings(tmp_path):
+    """Importing luqum.parser without parsetab.py must not emit PLY/yacc stderr warnings
+    or create parser.out (refs jurismarches/luqum#115)."""
+    import os
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import luqum
+
+    package_dir = Path(luqum.__file__).parent
+    copied_pkg = tmp_path / "luqum"
+    shutil.copytree(
+        package_dir,
+        copied_pkg,
+        ignore=shutil.ignore_patterns("parsetab.py", "parser.out", "__pycache__"),
+    )
+
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(tmp_path)
+    result = subprocess.run(
+        [sys.executable, "-c", "import luqum.parser; print(luqum.parser.parse('a AND b'))"],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert result.stdout == "a AND b\n"
+    assert result.stderr == ""
+    assert not (copied_pkg / "parser.out").exists()
+
+
+def test_grammar_has_no_yacc_conflicts(tmp_path):
+    """Building the LALR grammar with debug=True must report zero shift/reduce,
+    reduce/reduce, or rejected-rule warnings (refs jurismarches/luqum#115)."""
+    import io
+    import ply.yacc as yacc
+
+    import luqum.parser as parser_module
+
+    buffer = io.StringIO()
+    logger = yacc.PlyLogger(buffer)
+    yacc.yacc(
+        module=parser_module,
+        tabmodule="fresh_parsetab_check",
+        debug=True,
+        write_tables=False,
+        outputdir=str(tmp_path),
+        errorlog=logger,
+    )
+    output = buffer.getvalue()
+
+    assert "shift/reduce" not in output
+    assert "reduce/reduce" not in output
+    assert "rejected rule" not in output
+    assert "WARNING:" not in output
+    assert "ERROR:" not in output
