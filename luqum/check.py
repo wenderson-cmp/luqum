@@ -44,7 +44,8 @@ class LuceneCheck:
     SIMPLE_EXPR_FIELDS = (
         tree.Boost, tree.Proximity, tree.Fuzzy, tree.Word, tree.Phrase)
 
-    FIELD_EXPR_FIELDS = tuple(list(SIMPLE_EXPR_FIELDS) + [tree.FieldGroup])
+    FIELD_EXPR_FIELDS = tuple(
+        list(SIMPLE_EXPR_FIELDS) + [tree.FieldGroup, tree.Range, tree.OpenRange])
 
     def __init__(self, zeal=0):
         self.zeal = zeal
@@ -72,6 +73,9 @@ class LuceneCheck:
 
     def check_range(self, item, parents):
         # TODO check lower bound <= higher bound taking into account wildcard and numbers
+        return iter([])
+
+    def check_open_range(self, item, parents):
         return iter([])
 
     def check_phrase(self, item, parents):
@@ -109,7 +113,7 @@ class LuceneCheck:
     def _check_not_operator(self, item, parents):
         """Common checker for NOT and - operators"""
         if self.zeal:
-            if isinstance(parents[-1], tree.OrOperation):
+            if parents and isinstance(parents[-1], tree.OrOperation):
                 yield ("Prohibit or Not really means 'AND NOT' " +
                        "wich is inconsistent with OR operation in %s" % parents[-1])
 

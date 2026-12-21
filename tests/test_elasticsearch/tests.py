@@ -123,6 +123,16 @@ class ElasticsearchTreeTransformerTestCase(TestCase):
         with self.assertRaises(OrAndAndOnSameLevel):
             self.transformer(tree)
 
+    def test_should_raise_when_or_and_single_child_and_on_same_level(self):
+        # an operation with a single child must not break the error message (#106)
+        tree = OrOperation(
+            Word('spam'),
+            AndOperation(Word('eggs'))
+        )
+        with self.assertRaises(OrAndAndOnSameLevel) as raised:
+            self.transformer(tree)
+        self.assertEqual(str(raised.exception), 'eggs')
+
     def test_should_raise_when_or_and_and_on_same_level2(self):
         tree = UnknownOperation(
             Word('spam'),
@@ -407,17 +417,28 @@ class ElasticsearchTreeTransformerTestCase(TestCase):
         tree = SearchField("foo", Proximity(Phrase('"spam and eggs"'), 1))
         result = self.transformer(tree)
         expected = {"match_phrase": {
-            "foo": {"query": "spam and eggs", "slop": 1.0}
+            "foo": {"query": "spam and eggs", "slop": 1}
         }}
         self.assertDictEqual(result, expected)
+        self.assertIs(type(result["match_phrase"]["foo"]["slop"]), int)
 
     def test_should_transform_proximity_in_search_field(self):
         tree = SearchField("spam", Proximity(Phrase('"Life of Bryan"'), 1))
         result = self.transformer(tree)
         expected = {"match_phrase": {
-            "spam": {"query": "Life of Bryan", "slop": 1.0}
+            "spam": {"query": "Life of Bryan", "slop": 1}
         }}
         self.assertDictEqual(result, expected)
+        self.assertIs(type(result["match_phrase"]["spam"]["slop"]), int)
+
+    def test_should_transform_proximity_degree_as_int(self):
+        tree = SearchField("spam", Proximity(Phrase('"dog grooming"'), 10))
+        result = self.transformer(tree)
+        expected = {"match_phrase": {
+            "spam": {"query": "dog grooming", "slop": 10}
+        }}
+        self.assertDictEqual(result, expected)
+        self.assertIs(type(result["match_phrase"]["spam"]["slop"]), int)
 
     def test_should_transform_proximity_in_fuzzy_for_term(self):
         tree = SearchField("not_analyzed_field", Proximity(Phrase('"Life of Bryan"'), 2))
@@ -480,6 +501,16 @@ class ElasticsearchTreeTransformerTestCase(TestCase):
         )
         result = self.transformer(tree)
         expected = {"range": {"text": {"lte": '10', "gt": '1'}}}
+        self.assertDictEqual(result, expected)
+
+    def test_should_transform_range_with_negative_bounds(self):
+        tree = parser.parse("spam:[-10 TO -1.5}")
+        result = self.transformer(tree)
+        expected = {"range": {"spam": {"lt": "-1.5", "gte": "-10"}}}
+        self.assertDictEqual(result, expected)
+
+        result = self.transformer(parser.parse("spam:{-1 TO 5]"))
+        expected = {"range": {"spam": {"lte": "5", "gt": "-1"}}}
         self.assertDictEqual(result, expected)
 
     def test_should_transform_range_in_search_field(self):

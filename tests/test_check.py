@@ -61,6 +61,25 @@ class TestCheck(TestCase):
                     self.assertTrue(check(parsed))
                     self.assertEqual(check.errors(parsed), [])
 
+    def test_parsed_range(self):
+        queries = [
+            'size:[1 TO 10]',
+            'size:{1 TO 10}',
+            'date:[2020-01-01 TO *]',
+            'size:>10',
+            'size:>=10',
+            'size:<10',
+            'size:<=10',
+            'size:(>10 AND <20)',
+        ]
+        for zeal in (0, 1):
+            check = LuceneCheck(zeal=zeal)
+            for query in queries:
+                with self.subTest(query=query, zeal=zeal):
+                    parsed = parser.parse(query)
+                    self.assertTrue(check(parsed))
+                    self.assertEqual(check.errors(parsed), [])
+
     def test_bad_fieldgroup(self):
         check = LuceneCheck()
         query = FieldGroup(Word("foo"))
@@ -103,6 +122,12 @@ class TestCheck(TestCase):
         self.assertIn("inconsistent", check_zealous.errors(query)[0])
         check_easy_going = LuceneCheck()
         self.assertTrue(check_easy_going(query))
+
+    def test_zealous_dont_break_single_not(self):
+        # test that we don't break on zeal check on '- foo'
+        query = Not(Word("foo"))
+        check_zealous = LuceneCheck(zeal=1)
+        self.assertTrue(check_zealous(query))
 
     def test_bad_field_name(self):
         check = LuceneCheck()
