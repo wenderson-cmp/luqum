@@ -1,5 +1,7 @@
 # Validating `luqum` Changes with Apache Solr 9 (Oracle)
 
+Versão em português: [solr_oracle.pt-BR.md](solr_oracle.pt-BR.md)
+
 This guide explains how to spin up an ephemeral local **Apache Solr 9** instance (and optionally **Elasticsearch 8.x**) to validate `luqum` parsing and matching semantics using synthetic, sanitized data only.
 
 ## 1. Start Solr 9 (required for the oracle)
