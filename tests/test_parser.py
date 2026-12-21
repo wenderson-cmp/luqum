@@ -740,3 +740,57 @@ def test_grammar_has_no_yacc_conflicts(tmp_path):
     assert "rejected rule" not in output
     assert "WARNING:" not in output
     assert "ERROR:" not in output
+
+
+@pytest.mark.parametrize("stale_parsetab", [False, True])
+def test_import_on_readonly_dir_emits_no_yacc_warnings(tmp_path, stale_parsetab):
+    """Importing luqum.parser from a read-only directory without parsetab.py or with a
+    stale _lr_signature must succeed with empty stderr and without creating files
+    (refs jurismarches/luqum#114)."""
+    import os
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import luqum
+
+    package_dir = Path(luqum.__file__).parent
+    copied_pkg = tmp_path / "luqum"
+    ignore = ("parser.out", "__pycache__") if stale_parsetab else (
+        "parsetab.py", "parser.out", "__pycache__",
+    )
+    shutil.copytree(package_dir, copied_pkg, ignore=shutil.ignore_patterns(*ignore))
+
+    parsetab_path = copied_pkg / "parsetab.py"
+    if stale_parsetab:
+        content = parsetab_path.read_text(encoding="utf-8")
+        assert "_lr_signature = '" in content
+        parsetab_path.write_text(
+            content.replace("_lr_signature = '", "_lr_signature = 'stale_", 1),
+            encoding="utf-8",
+        )
+        os.chmod(parsetab_path, 0o444)
+
+    os.chmod(copied_pkg, 0o555)
+    try:
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(tmp_path)
+        result = subprocess.run(
+            [sys.executable, "-c", "import luqum.parser; print(luqum.parser.parse('a AND b'))"],
+            cwd=str(tmp_path),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    finally:
+        os.chmod(copied_pkg, 0o755)
+        if parsetab_path.exists():
+            os.chmod(parsetab_path, 0o644)
+
+    assert result.stdout == "a AND b\n"
+    assert result.stderr == ""
+    assert not (copied_pkg / "parser.out").exists()
+    if not stale_parsetab:
+        assert not parsetab_path.exists()
