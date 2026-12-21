@@ -1,21 +1,21 @@
-# Validando mudanças no `luqum` com Apache Solr 9 (oráculo)
+# Validating `luqum` Changes with Apache Solr 9 (Oracle)
 
-Este guia mostra como usar uma instância local efêmera do **Apache Solr 9** (e opcionalmente do **Elasticsearch 8.x**) para validar a semântica de parsing e matching do `luqum` usando apenas dados sintéticos e sanitizados.
+This guide explains how to spin up an ephemeral local **Apache Solr 9** instance (and optionally **Elasticsearch 8.x**) to validate `luqum` parsing and matching semantics using synthetic, sanitized data only.
 
-## 1. Subir o Solr 9 (obrigatório para o oráculo)
+## 1. Start Solr 9 (required for the oracle)
 
 ```bash
 docker run -d --name solr-oracle-test --rm -p 18983:8983 \
   solr:9-slim solr-precreate oracle
 ```
 
-Aguardar ficar pronto:
+Wait until it responds:
 
 ```bash
 curl -sS "http://localhost:18983/solr/oracle/admin/ping" | head -n 5
 ```
 
-## 2. Subir o Elasticsearch 8.10.0 (opcional, para paridade 1:1)
+## 2. Start Elasticsearch 8.10.0 (optional, for 1:1 parity)
 
 ```bash
 docker run -d --name es-oracle-test --rm -p 19200:9200 \
@@ -25,25 +25,25 @@ docker run -d --name es-oracle-test --rm -p 19200:9200 \
   docker.elastic.co/elasticsearch/elasticsearch:8.10.0
 ```
 
-## 3. Executar a suíte de oráculo
+## 3. Run the Oracle Test Suite
 
 ```bash
-# Somente regressões offline (pula os testes ao vivo)
+# Offline regression checks only (live oracle test is skipped)
 PYTHONPATH=. pytest -v -o addopts="" tests/test_solr_oracle.py
 
-# Com Apache Solr 9 real
+# Against a real Apache Solr 9 instance
 SOLR_TEST_URL=http://localhost:18983/solr/oracle \
   PYTHONPATH=. pytest -v -o addopts="" tests/test_solr_oracle.py
 
-# Com paridade Solr 9 x Elasticsearch 8.10.0
+# Full Solr 9 x Elasticsearch 8.10.0 parity check
 SOLR_TEST_URL=http://localhost:18983/solr/oracle \
 ES_TEST_URL=http://localhost:19200 \
   PYTHONPATH=. pytest -v -o addopts="" tests/test_solr_oracle.py
 ```
 
-## 4. Inspecionar `parsedquery` direto no Solr 9
+## 4. Inspect `parsedquery` Directly in Solr 9
 
-Use `debugQuery=true` para comparar como o motor do Solr interpreta a expressão crua versus a saída do `luqum`:
+Use `debugQuery=true` to compare how Solr parses the raw expression versus the `luqum`-resolved query:
 
 ```bash
 curl -sG "http://localhost:18983/solr/oracle/select" \
@@ -54,16 +54,16 @@ curl -sG "http://localhost:18983/solr/oracle/select" \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); print("docs:", [x["id"] for x in d["response"]["docs"]]); print("parsed:", d["debug"]["parsedquery"])'
 ```
 
-## 5. Encerrar os containers efêmeros
+## 5. Stop the Ephemeral Containers
 
 ```bash
 docker stop solr-oracle-test es-oracle-test
 ```
 
-## Regras para novos casos de teste
+## Guidelines for New Test Cases
 
-- Nunca commitar termos, URLs, nomes ou textos reais de clientes em `tests/test_solr_oracle.py` — use apenas placeholders (`foo`, `bar`, `baz`, `qux`, `alpha`, `beta`, etc.).
-- Para cada novo caso de borda de sintaxe Solr, valide simultaneamente:
-  1. a saída string de `UnknownOperationResolver(resolve_to=OrOperation, negation_as_and=True)`;
-  2. o `parsedquery` do Solr 9 (`debugQuery=true`);
-  3. a paridade do conjunto de IDs retornados entre Solr 9 e Elasticsearch 8.x.
+- Never commit real customer terms, URLs, names, or texts into `tests/test_solr_oracle.py` — use placeholders only (`foo`, `bar`, `baz`, `qux`, `alpha`, `beta`, etc.).
+- For each new Solr syntax edge case, verify:
+  1. the string output of `UnknownOperationResolver(resolve_to=OrOperation, negation_as_and=True)`;
+  2. Solr 9's `parsedquery` (`debugQuery=true`);
+  3. exact document ID parity between Solr 9 and Elasticsearch 8.x.
